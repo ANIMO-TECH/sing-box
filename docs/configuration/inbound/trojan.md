@@ -84,3 +84,29 @@ Optional external authentication, mutually exclusive with static `users`:
 The callback receives the Trojan SHA-224 digest, not the plaintext password. The HTTP adapter posts `{"digest":"<56 lowercase hex>"}` with `X-Gateway-Service-Token`. It accepts only HTTP 200 and `{"code":0,"result":{"valid":true,"email":"user@example.com"}}`.
 
 The returned email becomes the routing user and appears with source IP and destination in TCP/UDP connection logs. Credentials are never logged. Responses are not cached; errors, malformed responses, redirects and timeouts deny authentication without falling back to static credentials. Default timeout is 3 seconds, maximum 30 seconds. Use the test Java hostname for test credentials; production requires the Java endpoint and schema to be deployed first. Existing established connections are not terminated when a token is replaced or expires.
+
+#### http_auth.github_actions
+
+Configure a dedicated, non-expiring GitHub Actions credential on an HTTP-authenticated Trojan inbound:
+
+```json
+{
+  "http_auth": {
+    "url": "http://dotai-backend.prod.api.dotai.internal/dotai/internal/proxy/token/query",
+    "service_token": "<existing internal service credential>",
+    "timeout": "3s",
+    "github_actions": {
+      "token_env": "GITHUB_ACTIONS_PROXY_TOKEN",
+      "allowed_destinations": [
+        "dotai-backend.prod.api.dotai.internal:80"
+      ]
+    }
+  }
+}
+```
+
+`token_env` names the environment variable holding the token. Supply the same value as the Trojan password in the CI client. Change that value and restart the service to rotate the credential.
+
+`allowed_destinations` lists exact host and port pairs. The GitHub Actions credential permits TCP connections to those destinations. Other credentials use the existing HTTP authentication.
+
+Configuration with an empty token or an empty destination list fails validation.

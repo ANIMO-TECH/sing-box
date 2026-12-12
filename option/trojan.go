@@ -30,7 +30,13 @@ type TrojanOutboundOptions struct {
 
 // TrojanHTTPAuthOptions selects external authentication instead of static users.
 type TrojanHTTPAuthOptions struct {
-	URL          string             `json:"url"`
-	ServiceToken string             `json:"service_token"`
-	Timeout      badoption.Duration `json:"timeout,omitempty"`
+	URL           string                          `json:"url"`
+	ServiceToken  string                          `json:"service_token"`
+	Timeout       badoption.Duration              `json:"timeout,omitempty"`
+	GitHubActions *TrojanGitHubActionsAuthOptions `json:"github_actions,omitempty"`
+}
+
+type TrojanGitHubActionsAuthOptions struct {
+	TokenEnv            string                     `json:"token_env"`
+	AllowedDestinations badoption.Listable[string] `json:"allowed_destinations"`
 }

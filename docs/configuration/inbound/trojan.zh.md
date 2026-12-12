@@ -37,7 +37,7 @@
 
 #### users
 
-==必填==
+未配置 `http_auth` 时必填。
 
 Trojan 用户。
 
@@ -66,3 +66,21 @@ TLS 配置，参阅 [TLS](/zh/configuration/shared/tls/#入站)。
 #### transport
 
 V2Ray 传输配置，参阅 [V2Ray 传输层](/zh/configuration/shared/v2ray-transport/)。
+#### http_auth.github_actions
+
+在现有 `http_auth` 对象中增加 GitHub Actions 专用鉴权配置：
+
+```json
+{
+  "github_actions": {
+    "token_env": "GITHUB_ACTIONS_PROXY_TOKEN",
+    "allowed_destinations": [
+      "dotai-backend.prod.api.dotai.internal:80"
+    ]
+  }
+}
+```
+
+`token_env` 指定存放 token 的环境变量名。GitHub Actions 客户端使用相同的值作为 Trojan 密码。凭据没有自动过期时间，可更新两端的值并重启服务来轮换。
+
+`allowed_destinations` 指定精确的主机和端口。此凭据仅允许访问所列目标的 TCP 连接。其他凭据继续走原有 HTTP 鉴权。环境变量或目标清单为空时，配置校验失败。

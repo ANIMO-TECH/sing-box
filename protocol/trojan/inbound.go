@@ -32,13 +32,15 @@ func RegisterInbound(registry *inbound.Registry) {
 var _ adapter.TCPInjectableInbound = (*Inbound)(nil)
 
 type authenticatedUser struct {
-	index int
-	email string
+	index         int
+	name          string
+	githubActions bool
 }
 
 type Inbound struct {
 	inbound.Adapter
 	externalAuth             *authenticator.HTTP
+	githubActionsAuth        *githubActionsAuth
 	router                   adapter.ConnectionRouterEx
 	logger                   log.ContextLogger
 	listener                 *listener.Listener
@@ -109,15 +111,17 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		if len(options.Users) > 0 {
 			return nil, E.New("http_auth and static users cannot be combined")
 		}
+		githubAuth, authErr := newGitHubActionsAuth(options.HTTPAuth.GitHubActions)
+		if authErr != nil {
+			return nil, authErr
+		}
 		external, authErr := authenticator.NewHTTP(options.HTTPAuth.URL, options.HTTPAuth.ServiceToken, time.Duration(options.HTTPAuth.Timeout))
 		if authErr != nil {
 			return nil, authErr
 		}
-		service.SetAuthenticator(func(ctx context.Context, digest string, source M.Socksaddr) (authenticatedUser, error) {
-			email, err := external.Authenticate(ctx, digest)
-			return authenticatedUser{index: -1, email: email}, err
-		})
+		inbound.githubActionsAuth = githubAuth
 		inbound.externalAuth = external
+		service.SetAuthenticator(inbound.authenticate)
 	}
 	if options.Transport != nil {
 		inbound.transport, err = v2ray.NewServerTransport(ctx, logger, common.PtrValueOrDefault(options.Transport), inbound.tlsConfig, (*inboundTransportHandler)(inbound))
@@ -138,6 +142,14 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		ConnectionHandler: inbound,
 	})
 	return inbound, nil
+}
+
+func (h *Inbound) authenticate(ctx context.Context, digest string, _ M.Socksaddr) (authenticatedUser, error) {
+	if h.githubActionsAuth.matches(digest) {
+		return authenticatedUser{index: -1, name: "github-actions", githubActions: true}, nil
+	}
+	email, err := h.externalAuth.Authenticate(ctx, digest)
+	return authenticatedUser{index: -1, name: email}, err
 }
 
 func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
@@ -212,11 +224,15 @@ func (h *Inbound) newConnection(ctx context.Context, conn net.Conn, metadata ada
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
 	identity, loaded := auth.UserFromContext[authenticatedUser](ctx)
-	if !loaded || (identity.email == "" && (identity.index < 0 || identity.index >= len(h.users))) {
+	if !loaded || (identity.name == "" && (identity.index < 0 || identity.index >= len(h.users))) {
 		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 		return
 	}
-	user := identity.email
+	if identity.githubActions && !h.githubActionsAuth.allows(metadata.Destination) {
+		N.CloseOnHandshakeFailure(conn, onClose, os.ErrPermission)
+		return
+	}
+	user := identity.name
 	if user != "" {
 		metadata.User = user
 	} else {
@@ -234,11 +250,15 @@ func (h *Inbound) newPacketConnection(ctx context.Context, conn N.PacketConn, me
 	metadata.Inbound = h.Tag()
 	metadata.InboundType = h.Type()
 	identity, loaded := auth.UserFromContext[authenticatedUser](ctx)
-	if !loaded || (identity.email == "" && (identity.index < 0 || identity.index >= len(h.users))) {
+	if !loaded || (identity.name == "" && (identity.index < 0 || identity.index >= len(h.users))) {
 		N.CloseOnHandshakeFailure(conn, onClose, os.ErrInvalid)
 		return
 	}
-	user := identity.email
+	if identity.githubActions {
+		N.CloseOnHandshakeFailure(conn, onClose, os.ErrPermission)
+		return
+	}
+	user := identity.name
 	if user != "" {
 		metadata.User = user
 	} else {
